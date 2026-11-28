@@ -117,7 +117,11 @@ Every (regime, N, seed) row, including per-bin success and failure-label counts,
 
 - **Failure labels are dominated by F7 (unstable motion).** At N = 1600, over 99% of policy
   failures in both regimes (11,203 of 11,213) are labelled F7, which masks the underlying cause (missed grasp, slip, drop).
-  The failure-driven strategies depend on these labels, so this must be fixed before Exp 2.
+  **Fixed in code after this run:** F7 now needs more than 10 *consecutive* bad steps (it
+  previously counted scattered ones over the whole episode) and is the primary label only when
+  no outcome failure (F1–F6) occurred. Each episode also records which signal (jerk, joint
+  velocity, joint limit) drove it. The failure counts in the CSV still use the old rule; success
+  rates are unaffected.
 - **R1 at N = 50 is lower than at N = 25** (0.29 vs 0.37 mean over seeds). Not explained yet.
 - **Expert reference is approximate.** It comes from calibration with 10 episodes per cell
   (~110 per friction bin) and is below the 95% target in feasible bins; the expert also drops at

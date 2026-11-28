@@ -66,3 +66,41 @@ def test_success_has_no_label(cfg):
     priv, acts = _traj()
     fl = label_episode(priv, acts, True, cfg.task, cfg.failures)
     assert fl.label is None and fl.t is None
+
+
+def _jerky(acts, steps):
+    """Alternate the x action between +1 and -1 on these steps (jerk = 4 > limit)."""
+    for i in steps:
+        acts[i, 0] = 1.0 if i % 2 else -1.0
+    return acts
+
+
+def test_unstable_motion_does_not_mask_outcome(cfg):
+    T = 100
+    ee = np.tile([0.5, 0.0, 0.02], (T, 1))
+    width = np.full(T, 0.08)
+    width[60:] = 0.0  # closes fully on nothing at t=60
+    priv, acts = _traj(T=T, ee_pos=ee, gripper_width=width)
+    acts[60:, 6] = -1.0
+    _jerky(acts, range(5, 40))  # sustained jerk early on
+    fl = label_episode(priv, acts, False, cfg.task, cfg.failures)
+    assert fl.label == "F3" and "F7" in fl.flags
+
+
+def test_unstable_motion_is_primary_only_when_alone(cfg):
+    T = 250
+    priv, acts = _traj(T=T, ee_pos=np.tile([0.5, 0.0, 0.03], (T, 1)))
+    _jerky(acts, range(5, 40))
+    fl = label_episode(priv, acts, False, cfg.task, cfg.failures)
+    assert fl.label == "F7"
+
+
+def test_scattered_bad_steps_are_not_unstable(cfg):
+    T = 250
+    priv, acts = _traj(T=T, ee_pos=np.tile([0.5, 0.0, 0.03], (T, 1)))
+    lim = np.zeros(T)
+    lim[::10] = 1.0  # 25 isolated joint-limit steps, never 11 in a row
+    priv["at_joint_limit"] = lim
+    fl = label_episode(priv, acts, False, cfg.task, cfg.failures)
+    assert "F7" not in fl.flags and fl.label == "F8"
+    assert fl.diag["frac_at_joint_limit"] == 0.1

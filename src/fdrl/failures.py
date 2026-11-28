@@ -1,7 +1,9 @@
 """Failure taxonomy F1-F8 over privileged signals (EXPERIMENT_DESIGN section 6).
 
-Predicates run over a recorded episode. The primary label is the earliest-triggered predicate;
-ties are broken by the order F1..F8. All triggered flags and the failure timestep are kept.
+Predicates run over a recorded episode. The primary label is the earliest-triggered OUTCOME
+predicate (F1-F6), ties broken by the order F1..F6. F7 (unstable motion) is a motion-quality flag:
+it is the primary label only when no outcome predicate fired, otherwise it stays in `flags`.
+F8 (timeout) is the label when nothing fired. All triggered flags and the failure timestep are kept.
 This module labels *what happened* (detection). *Why* is the diagnosis module's job.
 """
 
@@ -16,6 +18,7 @@ from fdrl.config import FailureCfg, TaskCfg
 from fdrl.sim.obs import tilt_from_quat_xyzw, wrap_sym90, yaw_from_quat_xyzw
 
 CODES = ("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8")
+OUTCOME_CODES = ("F1", "F2", "F3", "F4", "F5", "F6")
 NAMES = {
     "F1": "approach_failure",
     "F2": "misaligned_grasp",
@@ -39,6 +42,16 @@ class FailureLabel:
 def _first(mask: np.ndarray) -> int | None:
     idx = np.flatnonzero(mask)
     return int(idx[0]) if idx.size else None
+
+
+def _run_lengths(mask: np.ndarray) -> np.ndarray:
+    """Length of the current run of consecutive True values ending at each step."""
+    out = np.zeros(mask.shape[0], dtype=np.int64)
+    n = 0
+    for i, m in enumerate(mask):
+        n = n + 1 if m else 0
+        out[i] = n
+    return out
 
 
 def label_episode(
@@ -135,12 +148,20 @@ def label_episode(
     if L >= 3:
         jerk[2:] = np.linalg.norm(a[2:] - 2 * a[1:-1] + a[:-2], axis=1)
     jv = np.max(np.abs(priv["joint_vel"]), axis=1)
-    bad = (jerk > cfg.jerk_limit) | (jv > cfg.joint_vel_limit) | (priv["at_joint_limit"] > 0.5)
-    cum = np.cumsum(bad)
-    t7 = _first(cum > cfg.unstable_steps)
+    b_jerk = jerk > cfg.jerk_limit
+    b_jv = jv > cfg.joint_vel_limit
+    b_lim = priv["at_joint_limit"] > 0.5
+    bad = b_jerk | b_jv | b_lim
+    run = _run_lengths(bad)  # sustained: more than N CONSECUTIVE bad steps
+    t7 = _first(run > cfg.unstable_steps)
     if t7 is not None:
         trig["F7"] = t7
     diag["mean_jerk"] = float(jerk.mean())
+    # Which signal drives F7 (fraction of steps over each limit) and the longest bad run.
+    diag["frac_jerk_over"] = float(b_jerk.mean())
+    diag["frac_jointvel_over"] = float(b_jv.mean())
+    diag["frac_at_joint_limit"] = float(b_lim.mean())
+    diag["max_unstable_run"] = float(run.max()) if L else 0.0
     diag["grasp_t"] = float(t_grasp) if t_grasp is not None else float("nan")
 
     flags = [c for c in CODES if c in trig]
@@ -150,5 +171,7 @@ def label_episode(
         trig["F8"] = L - 1
         flags = ["F8"]
     order = {c: i for i, c in enumerate(CODES)}
-    label = min(trig, key=lambda c: (trig[c], order[c]))
+    outcome = {c: t for c, t in trig.items() if c in OUTCOME_CODES}
+    pool = outcome or trig  # F7 (or F8) only when no outcome predicate fired
+    label = min(pool, key=lambda c: (pool[c], order[c]))
     return FailureLabel(label, flags, trig[label], diag)

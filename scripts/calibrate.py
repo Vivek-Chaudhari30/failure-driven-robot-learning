@@ -29,7 +29,9 @@ def _labels(res, cfg) -> list[str | None]:
 
 
 def _causes(res, cfg) -> list[str | None]:
-    """Primary label with F7 (unstable motion) switched off: the outcome underneath the jerk flag."""
+    """Primary label with F7 switched off entirely (F7-only failures then show as F8).
+
+    Since F7 no longer masks outcome labels, this differs from _labels only for F7-only failures."""
     fc = dataclasses.replace(cfg.failures, unstable_steps=10**9)
     return [label_episode(r.privileged, r.actions, r.success, cfg.task, fc).label for r in res]
 

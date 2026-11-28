@@ -131,8 +131,10 @@ removes much of the between-seed variance.
 ## 6. Failure taxonomy (ground truth from privileged sim signals)
 
 Predicates are evaluated per step. The episode's **primary label** is the earliest-triggered
-predicate, using the priority order below. All triggered flags are stored (multi-label), together
-with the failure timestep.
+*outcome* predicate (F1–F6), ties broken by the order below. F7 is a motion-quality flag: it is the
+primary label only when no outcome predicate fired (it would otherwise mask the outcome, as it did
+for >99% of policy failures in the first Isaac run). F8 applies when nothing fired. All triggered
+flags are stored (multi-label), together with the failure timestep.
 
 | Code | Name | Predicate (thresholds ⚙️) |
 |------|------|---------------------------|
@@ -142,7 +144,7 @@ with the failure timestep.
 | F4 | Slip | fingers closed and in contact, cube–EE relative displacement > 1.5 cm before reaching success height |
 | F5 | Drop | cube exceeded z₀ + 0.03 m, then lost contact and fell |
 | F6 | Disturbed object | before grasp, cube displaced > 3 cm or tilted > 30° (pushed or knocked) |
-| F7 | Unstable motion | action jerk or joint velocity above limit, or joint-limit contact, for > 10 steps |
+| F7 | Unstable motion | action jerk or joint velocity above limit, or joint-limit contact, for > 10 consecutive steps |
 | F8 | Timeout | none of the above, and success not reached by T |
 
 **Validation of the taxonomy (M5 exit criterion):** render 30 random failures per category. Two
