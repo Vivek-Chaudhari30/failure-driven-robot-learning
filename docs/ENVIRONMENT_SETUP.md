@@ -159,6 +159,8 @@ Isaac Lab 3.0. The 580-driver 24.04 machines are untested.
   `configs/env/isaac.yaml`. Expert success 0.34 / 0.93 / 0.93 by friction bin, infeasible at
   μ ≤ 0.25, mean accepted demo 216 steps (T = 400). The feasible bins are just below the 95%
   target, with a drop at μ = 1.0 (0.75, mostly F6 / F1). Not yet fixed.
+- Exp 1 (scaling, 5 seeds, 256 envs) completed in ~3.5 h on one A6000: see
+  [results/EXP1_SCALING.md](results/EXP1_SCALING.md).
 
 ### 6.3 Running on the lab GPUs (procedure)
 

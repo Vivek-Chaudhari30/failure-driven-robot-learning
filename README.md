@@ -87,6 +87,7 @@ tests/             unit + end-to-end tests (incl. leakage guards)
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Closed-loop system design, key decisions and trade-offs, repo layout, data contracts, leakage guards, resource estimates, reuse vs build |
 | [ROADMAP.md](ROADMAP.md) | Milestones M0–M9 with dependencies, deliverables, validation checks, exit criteria, go/no-go gate, and the robotics learning roadmap |
 | [docs/ENVIRONMENT_SETUP.md](docs/ENVIRONMENT_SETUP.md) | Verified Isaac Lab requirements, the lab machines as inspected, chosen install path, run procedure |
+| [docs/results/EXP1_SCALING.md](docs/results/EXP1_SCALING.md) | **First GPU results** (Isaac Lab 3.0, RTX A6000): BC scaling curves for skewed vs uniform data, 5 seeds, runtime, N0 decision, known issues |
 
 ## Key decisions (with the reasoning in the linked docs)
 
