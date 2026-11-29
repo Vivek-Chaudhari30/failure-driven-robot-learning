@@ -3,6 +3,7 @@
 Predicates run over a recorded episode. The primary label is the earliest-triggered OUTCOME
 predicate (F1-F6), ties broken by the order F1..F6. F7 (unstable motion) is a motion-quality flag:
 it is the primary label only when no outcome predicate fired, otherwise it stays in `flags`.
+F7 uses action jerk and arm joint velocity; joint-limit contact is only recorded in `diag`.
 F8 (timeout) is the label when nothing fired. All triggered flags and the failure timestep are kept.
 This module labels *what happened* (detection). *Why* is the diagnosis module's job.
 """
@@ -19,6 +20,7 @@ from fdrl.sim.obs import tilt_from_quat_xyzw, wrap_sym90, yaw_from_quat_xyzw
 
 CODES = ("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8")
 OUTCOME_CODES = ("F1", "F2", "F3", "F4", "F5", "F6")
+N_ARM_JOINTS = 7  # Franka arm joints; joint_vel columns 7-8 are the fingers
 NAMES = {
     "F1": "approach_failure",
     "F2": "misaligned_grasp",
@@ -142,16 +144,18 @@ def label_episode(
         trig["F6"] = t6
     diag["max_pregrasp_disp"] = float(np.max(np.where(pre, disp0, 0.0)))
 
-    # F7 unstable motion: jerk / joint velocity / joint limit for more than N steps
+    # F7 unstable motion: action jerk or arm joint velocity over limit for more than N steps.
+    # Joint-limit contact is recorded but does not trigger F7: on Isaac the scripted expert rests
+    # joint 6 (wrist) on its upper stop for ~20% of steps while succeeding (scripts/joint_limits.py).
     a = actions[:, :6].astype(np.float64)
     jerk = np.zeros(L)
     if L >= 3:
         jerk[2:] = np.linalg.norm(a[2:] - 2 * a[1:-1] + a[:-2], axis=1)
-    jv = np.max(np.abs(priv["joint_vel"]), axis=1)
+    jv = np.max(np.abs(priv["joint_vel"][:, :N_ARM_JOINTS]), axis=1)  # arm only, not fingers
     b_jerk = jerk > cfg.jerk_limit
     b_jv = jv > cfg.joint_vel_limit
     b_lim = priv["at_joint_limit"] > 0.5
-    bad = b_jerk | b_jv | b_lim
+    bad = b_jerk | b_jv
     run = _run_lengths(bad)  # sustained: more than N CONSECUTIVE bad steps
     t7 = _first(run > cfg.unstable_steps)
     if t7 is not None:

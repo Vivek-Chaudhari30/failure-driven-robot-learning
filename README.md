@@ -35,7 +35,7 @@ intervention-defined ground truth, is what makes acquisition efficient. See
 ```bash
 uv venv --python 3.12 .venv && source .venv/bin/activate
 uv pip install -e ".[dev]"
-python -m pytest -q                                                    # 55 tests, sim-free
+python -m pytest -q                                                    # 57 tests, sim-free
 python scripts/run_experiment.py --config configs/experiment/smoke.yaml   # all strategies, ~30 s
 python scripts/analyze.py --config configs/experiment/smoke.yaml          # tables + plots
 ```
@@ -119,6 +119,7 @@ hit them. Full setup notes: [ENVIRONMENT_SETUP §6.4](docs/ENVIRONMENT_SETUP.md)
 | 6 | A run printed nothing and was still "running" ~21 h later | The Isaac app was never closed, so the process hung after finishing, and stdout was buffered inside `tee` | Close the simulator in a `finally` block, add a timestamped, flushed progress log, run with `python -u` | `ef80042` |
 | 7 | Startup crash (exit code 139, segfault in Omniverse telemetry) or a hang with 0 MB GPU memory | `torch` / `pyarrow` / `h5py` were imported **before** the Isaac app started | Start Isaac first, import heavy modules after. A test fails if they get imported at startup | `1992176` |
 | 8 | After Exp 1, >99% of policy failures were labelled **F7 "unstable motion"**, hiding the real causes | F7 counted bad steps scattered over the whole 400-step episode, and the earliest label won, so F7 almost always came first | F7 now needs > 10 *consecutive* bad steps and is the main label only when no outcome failure (F1–F6) happened. Each episode also records which signal fired | `abd7f2d` |
+| 9 | After fix 8, ~20% of steps were still flagged "arm joint at limit", so F7 still fired on most failures with no outcome label | `scripts/joint_limits.py`: the limits are the real hard stops and the check is correct, but almost all flags are **joint 6 (wrist) resting on its upper stop**, which the scripted expert also does on 20.5% of its steps while succeeding. Normal reaching, not instability | Joint-limit contact no longer triggers F7 (still recorded per episode). The joint-speed check now covers only the 7 arm joints | `this commit` |
 
 **Check of fix 8 on the GPU** (one Exp 1 policy, R2 / 800 demos / seed 0, 3,200 validation
 episodes). Success is unchanged at 0.649 (was 0.648), so only the labels changed:
@@ -138,11 +139,11 @@ and knocking the cube before grasping.
 
 **Still open**
 
-- **Joint-limit signal.** On average 19.5% of each episode's steps are flagged "arm joint at
-  limit" (joint velocity over its limit: 8.3%, jerk: 0.1%), and no failure is labelled plain timeout
-  (F8) any more. Either the arm really sits at a joint limit that often, or the check
-  (`soft_joint_pos_limits` with a 1e-3 margin) is too strict. Until this is settled, F7 on its own
-  is not informative. The outcome labels F1–F6 are fine.
+- **Joints 1 and 3 spin.** Joint speed is over 2 rad/s on ~7% of policy steps, almost all on
+  joints 1 and 3 (p99 ≈ 4 rad/s; both swing across their full ±2.9 rad range). The expert shows
+  the same full-range swings. Likely cause: when joint 2 passes 0, joints 1 and 3 line up and the
+  relative-IK controller lets them spin against each other. This is a controller issue; F7 still
+  counts it as unstable motion. Not fixed yet.
 - The expert drops to 0.75 at μ = 1.0 (mostly F6 / F1); feasible bins are just under the 95% target.
 - Exp 1: R1 at 50 demos scores lower than at 25 (0.29 vs 0.37). Not explained yet.
 

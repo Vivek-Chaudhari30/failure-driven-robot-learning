@@ -120,8 +120,9 @@ Every (regime, N, seed) row, including per-bin success and failure-label counts,
   **Fixed in code after this run:** F7 now needs more than 10 *consecutive* bad steps (it
   previously counted scattered ones over the whole episode) and is the primary label only when
   no outcome failure (F1–F6) occurred. Each episode also records which signal (jerk, joint
-  velocity, joint limit) drove it. The failure counts in the CSV still use the old rule; success
-  rates are unaffected.
+  velocity, joint limit) drove it. A later fix removed joint-limit contact from F7 (the expert rests
+  the wrist on its stop for ~20% of steps) and limited the joint-speed check to the 7 arm joints.
+  The failure counts in the CSV still use the old rule; success rates are unaffected.
 - **R1 at N = 50 is lower than at N = 25** (0.29 vs 0.37 mean over seeds). Not explained yet.
 - **Expert reference is approximate.** It comes from calibration with 10 episodes per cell
   (~110 per friction bin) and is below the 95% target in feasible bins; the expert also drops at

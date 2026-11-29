@@ -144,7 +144,7 @@ flags are stored (multi-label), together with the failure timestep.
 | F4 | Slip | fingers closed and in contact, cube–EE relative displacement > 1.5 cm before reaching success height |
 | F5 | Drop | cube exceeded z₀ + 0.03 m, then lost contact and fell |
 | F6 | Disturbed object | before grasp, cube displaced > 3 cm or tilted > 30° (pushed or knocked) |
-| F7 | Unstable motion | action jerk or joint velocity above limit, or joint-limit contact, for > 10 consecutive steps |
+| F7 | Unstable motion | action jerk or arm joint velocity (7 arm joints) above limit for > 10 consecutive steps. Joint-limit contact is recorded per episode but does not trigger F7: the scripted expert rests the wrist (joint 6) on its upper stop for ~20% of steps while succeeding |
 | F8 | Timeout | none of the above, and success not reached by T |
 
 **Validation of the taxonomy (M5 exit criterion):** render 30 random failures per category. Two

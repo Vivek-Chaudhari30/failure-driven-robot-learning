@@ -104,3 +104,24 @@ def test_scattered_bad_steps_are_not_unstable(cfg):
     fl = label_episode(priv, acts, False, cfg.task, cfg.failures)
     assert "F7" not in fl.flags and fl.label == "F8"
     assert fl.diag["frac_at_joint_limit"] == 0.1
+
+
+def test_joint_limit_contact_is_recorded_but_not_unstable(cfg):
+    T = 250
+    priv, acts = _traj(T=T, ee_pos=np.tile([0.5, 0.0, 0.03], (T, 1)))
+    lim = np.zeros(T)
+    lim[20:120] = 1.0  # 100 consecutive steps resting on a joint stop (expert does this on Isaac)
+    priv["at_joint_limit"] = lim
+    fl = label_episode(priv, acts, False, cfg.task, cfg.failures)
+    assert "F7" not in fl.flags and fl.label == "F8"
+    assert fl.diag["frac_at_joint_limit"] == 0.4
+
+
+def test_fast_arm_joint_is_unstable_but_fast_finger_is_not(cfg):
+    T = 250
+    for col, expect_f7 in ((2, True), (7, False)):  # arm joint 3 vs finger joint 1
+        jv = np.zeros((T, 9))
+        jv[20:60, col] = 4.0
+        priv, acts = _traj(T=T, ee_pos=np.tile([0.5, 0.0, 0.03], (T, 1)), joint_vel=jv)
+        fl = label_episode(priv, acts, False, cfg.task, cfg.failures)
+        assert ("F7" in fl.flags) == expect_f7

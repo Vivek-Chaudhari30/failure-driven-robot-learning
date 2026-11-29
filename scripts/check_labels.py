@@ -37,7 +37,7 @@ UNEXPLAINED = ("F7", "F8")
 
 
 def _bad_steps(priv: dict, actions: np.ndarray, fc) -> np.ndarray:
-    """Per-step 'unstable' mask, same signals and limits as fdrl.failures."""
+    """Per-step 'unstable' mask under the Exp1 rule (jerk, all 9 joint velocities, joint limit)."""
     a = actions[:, :6].astype(np.float64)
     jerk = np.zeros(a.shape[0])
     if a.shape[0] >= 3:
