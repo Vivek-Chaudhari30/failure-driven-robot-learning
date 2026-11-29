@@ -5,10 +5,12 @@
 A research project that asks: *can a robot-learning system figure out which training data it
 needs, and does acquiring that data beat acquiring data blindly, at equal cost?*
 
-**Status: M1, code complete for the full pipeline; no research results yet.** Everything runs end
-to end on a laptop with a numpy stand-in simulator (`sim.backend=toy`). The Isaac Lab adapter
-(`src/fdrl/sim/isaaclab_lift.py`) is written but **has not been run**: it needs the lab GPU
-machines. Numbers produced by the toy backend test the plumbing; they are not results.
+**Status: running on the lab GPU.** The full pipeline runs on Isaac Lab 3.0 (one NVIDIA RTX A6000).
+The first experiment, Exp 1 (baseline scaling, 5 seeds), is done:
+[docs/results/EXP1_SCALING.md](docs/results/EXP1_SCALING.md). The acquisition experiments
+(Exp 2 onward) have not been run yet. The same code also runs on a laptop with a numpy stand-in
+simulator (`sim.backend=toy`); numbers from that backend test the plumbing and are not results.
+Problems hit on the GPU and how each was fixed: [GPU run log](#gpu-run-log-problems-and-fixes).
 
 ## The idea in 30 seconds
 
@@ -33,7 +35,7 @@ intervention-defined ground truth, is what makes acquisition efficient. See
 ```bash
 uv venv --python 3.12 .venv && source .venv/bin/activate
 uv pip install -e ".[dev]"
-python -m pytest -q                                                    # 51 tests, sim-free
+python -m pytest -q                                                    # 55 tests, sim-free
 python scripts/run_experiment.py --config configs/experiment/smoke.yaml   # all strategies, ~30 s
 python scripts/analyze.py --config configs/experiment/smoke.yaml          # tables + plots
 ```
@@ -54,6 +56,7 @@ On the lab GPU machines (ssh, no SLURM, no containers), follow
 | `scripts/run_experiment.py` | Runs Exp 1 (scaling), Exp 2 (equal budget) or Exp 4 (iterative) from a config; resumable |
 | `scripts/eval.py` | Validation or final **test** evaluation (test requires `--frozen-analysis <git-sha>`) |
 | `scripts/analyze.py` | Paired comparisons vs S2, bootstrap CIs, Holm correction, plots |
+| `scripts/summarize_scaling.py` | Exp 1 tables, per-seed CSV and figure from the run JSONs |
 
 ## Code layout
 
@@ -65,7 +68,7 @@ src/fdrl/
     base.py          SimBackend protocol + factory
     obs.py           simulator-agnostic observation (41-D) and privileged-state keys
     toy_lift.py      numpy stand-in (laptop / CI)
-    isaaclab_lift.py Isaac Lab adapter (unrun; lines marked VERIFY)
+    isaaclab_lift.py Isaac Lab 3.0 adapter (validated on an RTX A6000)
     rollout.py       batched rollouts, success/termination, recorder
   expert/scripted.py   state-feedback, friction-aware grasp-lift expert
   data/            schema, HDF5+Parquet episode store, dataset manifests
@@ -99,6 +102,56 @@ tests/             unit + end-to-end tests (incl. leakage guards)
 | Condition factors | Cube position + yaw (observable), friction (latent) | Plants known root causes so the diagnosis can be checked |
 | Budget unit | Sim steps: expert attempts incl. rejected ones, plus policy rollouts used for acquisition | Hard demos cost more; failure-driven methods spend extra compute |
 | Deciding regime | Uniform initial data (R2) | Beating skewed data alone is easy and not convincing |
+
+## GPU run log: problems and fixes
+
+What went wrong while bringing the pipeline up on Isaac Lab 3.0 (lab machine `tottori`, Ubuntu
+24.04, RTX A6000 48 GB, driver 595.99), and how each problem was fixed. Listed in the order we
+hit them. Full setup notes: [ENVIRONMENT_SETUP §6.4](docs/ENVIRONMENT_SETUP.md).
+
+| # | Problem (what we saw) | Cause | Fix | Commit |
+|---|---|---|---|---|
+| 1 | Isaac Lab 3.0 would not install on most lab machines | They run Ubuntu 20.04 (glibc 2.31, driver 550–555); Isaac Lab 3.0 needs a newer OS | Used `tottori` (Ubuntu 24.04). Installed with `uv` into a venv on local disk (`/tmp`), not NFS home | – |
+| 2 | Adapter could not read robot and cube state | Isaac Lab 3.0 returns **Warp arrays**, not torch tensors | Convert Warp arrays to numpy in the adapter | `649a9c0` |
+| 3 | The arm barely moved; the expert never reached the cube | Isaac's relative IK re-anchors each command at the current, lagging hand pose, so only ~10% of each action happened | Integrate actions into a target pose and command (target − current), with a capped lead | `9de0c94` |
+| 4 | Expert stalled while descending onto the cube | A real arm drifts sideways while moving down; the strict alignment check stopped the descent | Descend hysteresis: keep descending inside looser bounds and correct xy on the way down | `601a415` |
+| 5 | Expert success too low at some frictions | Lift model, friction range and horizon were toy-simulator guesses | Calibrated on calibration seeds only: μ ∈ [0.2, 1.0], horizon 400, friction-aware lift (`grip_accel_per_mu` 36). Expert success 0.34 / 0.93 / 0.93 by friction bin; the lowest bin is infeasible by design | `912cb2c`, `a2db034` |
+| 6 | A run printed nothing and was still "running" ~21 h later | The Isaac app was never closed, so the process hung after finishing, and stdout was buffered inside `tee` | Close the simulator in a `finally` block, add a timestamped, flushed progress log, run with `python -u` | `ef80042` |
+| 7 | Startup crash (exit code 139, segfault in Omniverse telemetry) or a hang with 0 MB GPU memory | `torch` / `pyarrow` / `h5py` were imported **before** the Isaac app started | Start Isaac first, import heavy modules after. A test fails if they get imported at startup | `1992176` |
+| 8 | After Exp 1, >99% of policy failures were labelled **F7 "unstable motion"**, hiding the real causes | F7 counted bad steps scattered over the whole 400-step episode, and the earliest label won, so F7 almost always came first | F7 now needs > 10 *consecutive* bad steps and is the main label only when no outcome failure (F1–F6) happened. Each episode also records which signal fired | `abd7f2d` |
+
+**Check of fix 8 on the GPU** (one Exp 1 policy, R2 / 800 demos / seed 0, 3,200 validation
+episodes). Success is unchanged at 0.649 (was 0.648), so only the labels changed:
+
+| Label | Before | After |
+|---|---|---|
+| F7 unstable motion | 1126 | 313 |
+| F4 slip | 1 | **391** |
+| F6 knocked the cube before grasping | 0 | **306** |
+| F2 misaligned grasp | 0 | 67 |
+| F1 never reached the cube | 0 | 33 |
+| F5 drop | 0 | 12 |
+| F3 missed grasp | 0 | 1 |
+
+The real failure modes are now visible: slipping during the lift (the policy cannot see friction)
+and knocking the cube before grasping.
+
+**Still open**
+
+- **Joint-limit signal.** On average 19.5% of each episode's steps are flagged "arm joint at
+  limit" (joint velocity over its limit: 8.3%, jerk: 0.1%), and no failure is labelled plain timeout
+  (F8) any more. Either the arm really sits at a joint limit that often, or the check
+  (`soft_joint_pos_limits` with a 1e-3 margin) is too strict. Until this is settled, F7 on its own
+  is not informative. The outcome labels F1–F6 are fine.
+- The expert drops to 0.75 at μ = 1.0 (mostly F6 / F1); feasible bins are just under the 95% target.
+- Exp 1: R1 at 50 demos scores lower than at 25 (0.29 vs 0.37). Not explained yet.
+
+**Operating tips learned on the way**
+
+- Run inside `tmux` so an ssh drop does not kill the run; log with `python -u ... 2>&1 | tee run.log`.
+- Piping through `grep` delays output; use `grep --line-buffered`, or no filter.
+- Ctrl-C does not stop a stuck Isaac process. From another tmux window: `pkill -9 -f run_experiment.py`.
+- Copy only the small JSON results off the machine (`rsync --include='*.json'`); runs stay out of git.
 
 ## Repository policy
 
